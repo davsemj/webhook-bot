@@ -1,0 +1,17 @@
+## 🛠️ Pré-requisitos e Instalação
+
+Para rodar este projeto, você precisa ter o Python instalado na sua máquina e instalar as dependências necessárias.
+
+### 1. Instalando as bibliotecas
+Abra o seu terminal do vscode ou prompt de comando (CMD) e execute:
+
+```bash
+pip install discord.py pyautogui opencv-python sounddevice scipy psutil pycaw comtypes
+```
+
+*(Nota para usuários de Linux: A biblioteca de áudio `sounddevice` exige o PortAudio no sistema. Instale antes usando `sudo apt-get install libportaudio2`)*
+
+### 2. Arquivo `requirements.txt`
+Se preferir, você pode instalar tudo direto pelo arquivo de requisitos clonando o repositório e rodando:
+```bash
+pip install -r requirements.txt
