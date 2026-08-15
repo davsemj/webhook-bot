@@ -1,0 +1,313 @@
+import discord
+from discord.ext import commands
+import pyautogui
+import cv2
+import sounddevice as sd
+from scipy.io import wavfile
+import os
+import asyncio
+import platform
+import psutil
+import ctypes
+import socket
+from pycaw.pycaw import AudioUtilities, IAudioEndpointVolume
+from comtypes import CLSCTX_ALL
+
+# 1. Configuração de Permissões (Intents)
+intents = discord.Intents.default()
+intents.message_content = True
+
+# Utilização de Sharding para permitir gerenciamento de instâncias legítimas de telemetria
+bot = commands.AutoShardedBot(command_prefix="!", intents=intents, help_command=None)
+
+ID_DONO_BOT = None
+MAQUINA_ALVO = "TODAS"
+
+@bot.event
+async def on_ready():
+    global ID_DONO_BOT
+    print("=" * 50)
+    print(f"[+] INSTÂNCIA LIGADA COM SUCESSO!")
+    print(f"[+] Identificação desta máquina: {socket.gethostname()}")
+    print(f"[+] Sistema Operacional: {platform.system()}")
+    print("=" * 50)
+    
+    if bot.application:
+        ID_DONO_BOT = bot.application.owner.id
+    
+    await bot.change_presence(activity=discord.Game(name="Digite !help"))
+
+# ================= FILTRO DE SELEÇÃO DE MÁQUINA =================
+@bot.check
+async def verificar_maquina_alvo(ctx):
+    if ctx.command.name in ["usar", "maquinas", "help"]:
+        return True
+        
+    nome_deste_pc = socket.gethostname().upper()
+    alvo_atual = MAQUINA_ALVO.upper()
+    
+    if alvo_atual == "TODAS" or alvo_atual == nome_deste_pc:
+        return True
+        
+    return False
+
+# ================= NOTIFICAÇÃO PRIVADA (DM) =================
+@bot.event
+async def on_command_completion(ctx):
+    if ID_DONO_BOT:
+        try:
+            dono = await bot.fetch_user(ID_DONO_BOT)
+            mensagem_log = (
+                f"🔔 **Notificação de Execução**\n"
+                f"👤 **Usuário:** {ctx.author.name}\n"
+                f"💻 **Comando:** `{ctx.message.content}`\n"
+                f"🖥️ **Respondido por:** `{socket.gethostname()}`\n"
+                f"🎯 **Modo de Alvo Atual:** `{MAQUINA_ALVO}`"
+            )
+            await dono.send(mensagem_log)
+        except Exception as e:
+            print(f"[-] Erro ao enviar relatório por DM: {e}")
+
+# ================= MENU DE AJUDA CUSTOMIZADO =================
+@bot.command()
+async def help(ctx):
+    embed = discord.Embed(
+        title="🖥️ Painel de Controle Avançado - dll.py",
+        description=f"Gerenciador de múltiplos computadores por chat.\n🎯 **Foco de Controle Atual:** `{MAQUINA_ALVO}`",
+        color=0x00ff00
+    )
+    
+    embed.add_field(
+        name="🎮 Seleção de Terminais",
+        value="`!maquinas` - Lista a contagem e os nomes exatos das máquinas online.\n"
+              "`!usar [Nome_do_PC]` - Foca os comandos apenas no computador escolhido.\n"
+              "`!usar todas` - Volta a controlar todos os computadores simultaneamente.",
+        inline=False
+    )
+    
+    embed.add_field(
+        name="📸 Captura e Mídia",
+        value="`!print_tela` - Tira um print do monitor da máquina selecionada.\n"
+              "`!webcam` - Captura uma foto usando a webcam padrão.\n"
+              "`!gravar [segundos]` - Grava o microfone de forma otimizada.",
+        inline=False
+    )
+    
+    embed.add_field(
+        name="📊 Sistema e Hardware",
+        value="`!status` - Mostra uso de CPU, RAM e bateria.\n"
+              "`!janelas` - Lista os 10 processos mais pesados ativos.",
+        inline=False
+    )
+    
+    embed.add_field(
+        name="🎭 Funções Interativas & Criativas",
+        value="`!falar [texto]` - Faz o Windows ditar uma mensagem em voz alta.\n"
+              "`!alerta [mensagem]` - Exibe uma caixa de aviso oficial na tela.\n"
+              "`!volume [0-100]` - Ajusta o volume geral do Windows.\n"
+              "`!bips [quantidade]` - Emite bipes sonoros de aviso no computador.",
+        inline=False
+    )
+
+    embed.add_field(
+        name="⚡ Administração",
+        value="`!bloquear_pc` - Bloqueia a sessão atual do Windows.\n"
+              "`!desligar_bot` - Desconecta e encerra o script nesta máquina.",
+        inline=False
+    )
+    
+    embed.set_footer(text="Executando via VS Code • Digite os comandos usando prefixo '!'")
+    await ctx.send(embed=embed)
+
+# ================= COMANDOS DE SELEÇÃO E REDE =================
+@bot.command()
+async def usar(ctx, *, nome_maquina: str):
+    global MAQUINA_ALVO
+    MAQUINA_ALVO = nome_maquina.strip()
+    
+    embed = discord.Embed(
+        title="🎯 Redirecionamento de Alvo",
+        description=f"O foco do painel foi alterado.\n\n"
+                    f"A partir de agora, apenas requisições direcionadas para **`{MAQUINA_ALVO}`** serão processadas.",
+        color=0xffaa00
+    )
+    await ctx.send(embed=embed)
+
+@bot.command()
+async def maquinas(ctx):
+    try:
+        total_conexoes = bot.shard_count if bot.shard_count else 1
+        embed = discord.Embed(title="🖥️ Rede de Máquinas Ativas", color=0x9900ff)
+        embed.add_field(name="🔢 Instâncias Online", value=f"**{total_conexoes}** máquina(s) no mesmo Token.", inline=False)
+        embed.add_field(name="📍 Identificação desta máquina", value=f"`{socket.gethostname()}` ({platform.system()})", inline=False)
+        embed.add_field(name="🎯 Alvo de Comandos Atual", value=f"`{MAQUINA_ALVO}`", inline=False)
+        await ctx.send(embed=embed)
+    except Exception as e:
+        await ctx.send(f"❌ Erro ao listar conexões: {e}")
+
+# ================= CAPTURA E MÍDIA =================
+@bot.command()
+async def print_tela(ctx):
+    await ctx.send(f"📸 Capturando a tela em `{socket.gethostname()}`...")
+    try:
+        nome_arquivo = "screenshot.png"
+        screenshot = pyautogui.screenshot()
+        screenshot.save(nome_arquivo)
+        with open(nome_arquivo, "rb") as file:
+            await ctx.send(content=f"Monitor de `{socket.gethostname()}`:", file=discord.File(file))
+        os.remove(nome_arquivo)
+    except Exception as e:
+        await ctx.send(f"❌ Erro ao tirar print: {e}")
+
+@bot.command()
+async def webcam(ctx):
+    await ctx.send(f"🎥 Inicializando a câmera em `{socket.gethostname()}`...")
+    camera = cv2.VideoCapture(0)
+    if not camera.isOpened():
+        await ctx.send("❌ Nenhuma webcam encontrada ou ela já está em uso.")
+        return
+    try:
+        for _ in range(5):
+            sucesso, frame = camera.read()
+        if sucesso:
+            nome_foto = "webcam.png"
+            cv2.imwrite(nome_foto, frame)
+            camera.release()
+            with open(nome_foto, "rb") as file:
+                await ctx.send(content=f"Foto da webcam de `{socket.gethostname()}`:", file=discord.File(file))
+            os.remove(nome_foto)
+        else:
+            await ctx.send("❌ Falha ao capturar imagem.")
+            camera.release()
+    except Exception as e:
+        await ctx.send(f"❌ Erro na webcam: {e}")
+        if camera.isOpened(): camera.release()
+
+@bot.command()
+async def gravar(ctx, segundos: int = 30):
+    if segundos > 60:
+        await ctx.send("⚠️ Por segurança, o limite de gravação é de 60 segundos.")
+        return
+    await ctx.send(f"🎙️ Gravando áudio em `{socket.gethostname()}` por {segundos} segundos...")
+    try:
+        frequencia = 16000  
+        gravacao = await asyncio.to_thread(
+            sd.rec, int(segundos * frequencia), samplerate=frequencia, channels=1
+        )
+        await asyncio.sleep(segundos)
+        sd.wait()
+        nome_audio = "audio.wav"
+        wavfile.write(nome_audio, frequencia, gravacao)
+        with open(nome_audio, "rb") as file:
+            await ctx.send(content=f"🎵 Áudio de `{socket.gethostname()}` finalizado:", file=discord.File(file))
+        os.remove(nome_audio)
+    except Exception as e:
+        await ctx.send(f"❌ Erro no microfone: {e}")
+
+# ================= SISTEMA E HARDWARE =================
+@bot.command()
+async def status(ctx):
+    try:
+        cpu = psutil.cpu_percent(interval=1)
+        ram = psutil.virtual_memory().percent
+        disco = psutil.disk_usage('/').percent
+        bateria = psutil.sensors_battery()
+        status_bat = f"{bateria.percent}%" if bateria else "Não possui/Desktop"
+
+        embed = discord.Embed(title=f"📊 Hardware - {socket.gethostname()}", color=0x0000ff)
+        embed.add_field(name="⚙️ Processador (CPU)", value=f"{cpu}% em uso", inline=True)
+        embed.add_field(name="🧠 Memória RAM", value=f"{ram}% em uso", inline=True)
+        embed.add_field(name="💽 Armazenamento", value=f"{disco}% ocupado", inline=True)
+        embed.add_field(name="🔋 Bateria", value=status_bat, inline=True)
+        await ctx.send(embed=embed)
+    except Exception as e:
+        await ctx.send(f"❌ Erro ao puxar status: {e}")
+
+@bot.command()
+async def janelas(ctx):
+    try:
+        processos = sorted(
+            [p.info for p in psutil.process_iter(['name', 'memory_percent']) if p.info['name']],
+            key=lambda x: x['memory_percent'], 
+            reverse=True
+        )[:10]
+        
+        texto = f"**Aplicativos consumindo memória em `{socket.gethostname()}`:**\n```text\n"
+        for p in processos:
+            texto += f"- {p['name']} ({p['memory_percent']:.1f}% RAM)\n"
+        texto += "```"
+        await ctx.send(texto)
+    except Exception as e:
+        await ctx.send(f"❌ Erro ao listar processos: {e}")
+
+# ================= FUNÇÕES INTERATIVAS =================
+@bot.command()
+async def falar(ctx, *, texto: str):
+    await ctx.send(f"🗣️ Fazendo `{socket.gethostname()}` falar: *\"{texto}\"*")
+    try:
+        comando_ps = f"Add-Type -AssemblyName System.Speech; (New-Object System.Speech.Synthesis.SpeechSynthesizer).Speak('{texto}')"
+        os.system(f"powershell -Command \"{comando_ps}\"")
+        await ctx.send("✅ O computador terminou de falar!")
+    except Exception as e:
+        await ctx.send(f"❌ Erro na síntese de voz: {e}")
+
+@bot.command()
+async def alerta(ctx, *, mensagem: str):
+    await ctx.send(f"⚠️ Subindo janela de alerta em `{socket.gethostname()}`...")
+    try:
+        # Código que finaliza a função de alerta
+        await asyncio.to_thread(ctypes.windll.user32.MessageBoxW, 0, mensagem, "Alerta do Discord", 48)
+        await ctx.send(f"✅ O usuário em `{socket.gethostname()}` fechou o alerta.")
+    except Exception as e:
+        await ctx.send(f"❌ Erro ao abrir alerta: {e}")
+
+@bot.command()
+async def volume(ctx, nivel: int):
+    if nivel < 0 or nivel > 100:
+        await ctx.send("❌ Escolha um volume válido entre 0 e 100.")
+        return
+        
+    try:
+        dispositivos = AudioUtilities.GetSpeakers()
+        # CORRIGIDO: Adicionado os underlines corretos exigidos pela biblioteca Pycaw
+        interface = dispositivos.Activate(IAudioEndpointVolume._iid_, CLSCTX_ALL, None)
+        volume_control = ctypes.cast(interface, ctypes.POINTER(IAudioEndpointVolume))
+        volume_control.SetMasterVolumeLevelScalar(nivel / 100.0, None)
+        await ctx.send(f"🔊 Volume de `{socket.gethostname()}` alterado para **{nivel}%**!")
+    except Exception as e:
+        await ctx.send(f"❌ Erro ao ajustar som: {e}")
+
+@bot.command()
+async def bips(ctx, quantidade: int = 3):
+    if quantidade > 10:
+        await ctx.send("⚠️ O limite é de no máximo 10 bipes por vez.")
+        return
+        
+    await ctx.send(f"🔊 Emitindo bipes em `{socket.gethostname()}`...")
+    try:
+        for _ in range(quantidade):
+            ctypes.windll.kernel32.Beep(1000, 300)
+            await asyncio.sleep(0.2)
+        await ctx.send("✅ Bipes finalizados.")
+    except Exception as e:
+        await ctx.send(f"❌ Erro ao emitir som de bipe: {e}")
+
+# ================= CATEGORIA 4: ADMINISTRAÇÃO =================
+@bot.command()
+async def bloquear_pc(ctx):
+    await ctx.send(f"🔒 Bloqueando a tela de `{socket.gethostname()}`...")
+    try:
+        ctypes.windll.user32.LockWorkStation()
+        await ctx.send("✅ Comando de bloqueio executado.")
+    except Exception as e:
+        await ctx.send(f"❌ Falha ao tentar bloquear: {e}")
+
+@bot.command()
+async def desligar_bot(ctx):
+    await ctx.send(f"🛑 Desconectando `{socket.gethostname()}` da rede...")
+    await bot.close()
+
+# ================= 3. EXECUÇÃO DO BOT =================
+# Substitua o texto abaixo pelo seu Token real gerado na aba "Bot" do portal do Discord
+TOKEN_DO_DISCORD = "seu bot token"
+bot.run(TOKEN_DO_DISCORD)
